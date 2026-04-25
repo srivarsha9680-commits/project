@@ -1,0 +1,74 @@
+services:
+  db:
+    image: postgres:15
+    container_name: cleaneros-db
+    environment:
+      POSTGRES_DB: cleaner
+      POSTGRES_USER: cleaner
+      POSTGRES_PASSWORD: ${DB_PASSWORD:-CHANGE_THIS_IN_PRODUCTION}
+    volumes:
+      - db_data:/var/lib/postgresql/data
+    ports:
+      - "5432:5432"
+    healthcheck:
+      test: [ "CMD-SHELL", "pg_isready -U cleaner -d cleaner" ]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  api:
+    build: ./apps/api
+    container_name: cleaneros-api
+    environment:
+      DATABASE_URL: postgresql://cleaner:${DB_PASSWORD:-cleaner}@db:5432/cleaner?schema=public
+      JWT_SECRET: ${JWT_SECRET:-CHANGE_THIS_JWT_SECRET_IN_PRODUCTION}
+      ALLOWED_ORIGINS: ${ALLOWED_ORIGINS:-http://localhost:3000}
+    ports:
+      - "3001:3000"
+    depends_on:
+      db:
+        condition: service_healthy
+    command: npm run start:prod
+
+  web:
+    image: nginx:alpine
+    container_name: cleaneros-web
+    ports:
+      - "3000:80"
+    volumes:
+      - ./apps/web:/usr/share/nginx/html
+    depends_on:
+      - api
+
+  nginx:
+    image: nginx:alpine
+    container_name: cleaneros-nginx
+    ports:
+      - "80:80"
+    volumes:
+      - ./infra/nginx.conf:/etc/nginx/nginx.conf:ro
+    depends_on:
+      - api
+      - web
+
+  backup:
+    image: prodrigestivill/postgres-backup-local:16
+    container_name: cleaneros-backup
+    environment:
+      POSTGRES_HOST: db
+      POSTGRES_DB: cleaner
+      POSTGRES_USER: cleaner
+      POSTGRES_PASSWORD: ${DB_PASSWORD:-cleaner}
+      SCHEDULE: "@daily"
+      BACKUP_KEEP_DAYS: "7"
+      BACKUP_KEEP_WEEKS: "4"
+      BACKUP_KEEP_MONTHS: "2"
+    volumes:
+      - ./backups:/backups
+    depends_on:
+      db:
+        condition: service_healthy
+    restart: unless-stopped
+
+volumes:
+  db_data:

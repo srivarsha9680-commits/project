@@ -1,0 +1,115 @@
+// This is your Prisma schema file,
+// learn more about it in the docs: https://pris.ly/d/prisma-schema
+
+generator client {
+    provider = "prisma-client-js"
+}
+
+datasource db {
+    provider = "postgresql"
+    url      = env("DATABASE_URL")
+}
+
+model Tenant {
+    id        String   @id @default(cuid())
+    name      String
+    domain    String   @unique
+    createdAt DateTime @default(now())
+    updatedAt DateTime @updatedAt
+
+    users          User[]
+    jobs           Job[]
+    checklistItems ChecklistItem[]
+
+    @@map("tenants")
+}
+
+model User {
+    id           String   @id @default(cuid())
+    tenantId     String
+    email        String
+    passwordHash String
+    role         Role     @default(cleaner)
+    createdAt    DateTime @default(now())
+    updatedAt    DateTime @updatedAt
+
+    tenant       Tenant       @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+    jobs         JobCleaner[]
+    assignedJobs Job[]
+
+    @@unique([tenantId, email])
+    @@map("users")
+}
+
+model Job {
+    id        String    @id @default(cuid())
+    tenantId  String
+    date      DateTime
+    status    JobStatus @default(scheduled)
+    address   String
+    notes     String?
+    createdAt DateTime  @default(now())
+    updatedAt DateTime  @updatedAt
+
+    tenant    Tenant         @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+    checklist JobChecklist[]
+    cleaners  JobCleaner[]
+    user      User?          @relation(fields: [userId], references: [id])
+    userId    String?
+
+    @@map("jobs")
+}
+
+model ChecklistItem {
+    id        String   @id @default(cuid())
+    tenantId  String
+    text      String
+    isDefault Boolean  @default(false)
+    createdAt DateTime @default(now())
+    updatedAt DateTime @updatedAt
+
+    tenant Tenant         @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+    jobs   JobChecklist[]
+
+    @@unique([tenantId, text])
+    @@map("checklist_items")
+}
+
+model JobChecklist {
+    id              String    @id @default(cuid())
+    jobId           String
+    checklistItemId String
+    completed       Boolean   @default(false)
+    completedAt     DateTime?
+    notes           String?
+
+    job  Job           @relation(fields: [jobId], references: [id], onDelete: Cascade)
+    item ChecklistItem @relation(fields: [checklistItemId], references: [id], onDelete: Cascade)
+
+    @@unique([jobId, checklistItemId])
+    @@map("job_checklists")
+}
+
+model JobCleaner {
+    id     String @id @default(cuid())
+    jobId  String
+    userId String
+
+    job  Job  @relation(fields: [jobId], references: [id], onDelete: Cascade)
+    user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+    @@unique([jobId, userId])
+    @@map("job_cleaners")
+}
+
+enum Role {
+    admin
+    cleaner
+}
+
+enum JobStatus {
+    scheduled
+    in_progress
+    completed
+    cancelled
+}
